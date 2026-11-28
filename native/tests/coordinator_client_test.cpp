@@ -754,9 +754,14 @@ TEST(SetBaseUrlAppliesAndReportsConfiguredWithoutARestart) {
              std::string(kBaseUrl) + "/api/v1/integrations/fpp/playlist-entry-observations");
 }
 
+constexpr const char* kObservationConflictText =
+    "This FPP's playlist observations do not match what ShowMesh has stored. Clear them on the ShowMesh Monitor screen.";
+
 TEST(TheReportsRefusedNoticeIsRaisedOnAConflict) {
     FakeTransport transport;
-    transport.responses.push_back(FakeTransport::refused(409, "playlist observation sequence regression"));
+    transport.responses.push_back(FakeTransport::refused(
+        409, "{\"detail\":\"sequence 13 is lower than the last accepted sequence 47 for this instance; this "
+             "refusal leaves the stored observation untouched\"}"));
     FakeCredentials credentials;
     RecordingReportsRefusedNotifier notifier;
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
@@ -765,12 +770,27 @@ TEST(TheReportsRefusedNoticeIsRaisedOnAConflict) {
     CHECK(!client.publish(resolvedObservation()));
     CHECK_EQ(notifier.raised.size(), std::size_t{1});
     CHECK_EQ(notifier.raised[0].id, ShowMesh_ReportsRefused);
-    CHECK(contains(notifier.raised[0].message, "playlist observation sequence regression"));
-    CHECK(contains(notifier.raised[0].message, "reset-observation-sequence"));
+    CHECK_EQ(notifier.raised[0].message, std::string(kObservationConflictText));
     CHECK(notifier.cleared.empty());
 
     const CoordinatorStatus status = client.status();
     CHECK_EQ(status.reportsRefusedReason, notifier.raised[0].message);
+    // The sequence numbers stay in the raw lastError only.
+    CHECK(contains(status.lastError, "sequence 13"));
+}
+
+// A current coordinator sends the same line as its detail; it reads verbatim.
+TEST(TheReportsRefusedNoticeForAConflictMatchesTheCurrentCoordinatorsDetail) {
+    FakeTransport transport;
+    transport.responses.push_back(
+        FakeTransport::refused(409, std::string("{\"detail\":\"") + kObservationConflictText + "\"}"));
+    FakeCredentials credentials;
+    RecordingReportsRefusedNotifier notifier;
+    CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
+                             nullptr, &notifier);
+
+    CHECK(!client.publish(resolvedObservation()));
+    CHECK_EQ(notifier.raised[0].message, std::string(kObservationConflictText));
 }
 
 TEST(TheReportsRefusedNoticeIsNotRaisedTwiceForTheSameReason) {
@@ -832,9 +852,9 @@ TEST(TheReportsRefusedNoticeClearsOnAcceptance) {
 TEST(TheReportsRefusedReasonIsTheProblemBodysDetailField) {
     FakeTransport transport;
     transport.responses.push_back(FakeTransport::refused(
-        409,
-        "{\"type\":\"https://showmesh.example/problems/sequence-regression\",\"title\":\"Conflict\","
-        "\"detail\":\"playlist observation sequence regression\",\"instance\":\"req-1\"}"));
+        401,
+        "{\"type\":\"https://showmesh.example/problems/unauthorized\",\"title\":\"Unauthorized\","
+        "\"detail\":\"the bearer token was rejected\",\"instance\":\"req-1\"}"));
     FakeCredentials credentials;
     RecordingReportsRefusedNotifier notifier;
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
@@ -842,7 +862,7 @@ TEST(TheReportsRefusedReasonIsTheProblemBodysDetailField) {
 
     CHECK(!client.publish(resolvedObservation()));
     CHECK_EQ(notifier.raised.size(), std::size_t{1});
-    CHECK(contains(notifier.raised[0].message, "playlist observation sequence regression"));
+    CHECK(contains(notifier.raised[0].message, "the bearer token was rejected"));
     CHECK(!contains(notifier.raised[0].message, "req-1"));
 }
 
@@ -865,14 +885,14 @@ TEST(TheReportsRefusedReasonFallsBackToTheProblemBodysTitleField) {
 // notice is never blank.
 TEST(TheReportsRefusedReasonFallsBackToTheStatusCodeWhenTheBodyHasNoUsableField) {
     FakeTransport transport;
-    transport.responses.push_back(FakeTransport::refused(409, "{\"type\":\"opaque\"}"));
+    transport.responses.push_back(FakeTransport::refused(401, "{\"type\":\"opaque\"}"));
     FakeCredentials credentials;
     RecordingReportsRefusedNotifier notifier;
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
                              nullptr, &notifier);
 
     CHECK(!client.publish(resolvedObservation()));
-    CHECK(contains(notifier.raised[0].message, "409"));
+    CHECK(contains(notifier.raised[0].message, "401"));
 }
 
 // A proxy's HTML error page is stripped of markup rather than dumped
@@ -880,7 +900,7 @@ TEST(TheReportsRefusedReasonFallsBackToTheStatusCodeWhenTheBodyHasNoUsableField)
 TEST(TheReportsRefusedReasonStripsHtmlMarkupFromANonJsonBody) {
     FakeTransport transport;
     transport.responses.push_back(FakeTransport::refused(
-        409, "<html><body><h1>409 Conflict</h1><p>nginx</p></body></html>"));
+        401, "<html><body><h1>401 Unauthorized</h1><p>nginx</p></body></html>"));
     FakeCredentials credentials;
     RecordingReportsRefusedNotifier notifier;
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
@@ -889,7 +909,7 @@ TEST(TheReportsRefusedReasonStripsHtmlMarkupFromANonJsonBody) {
     CHECK(!client.publish(resolvedObservation()));
     CHECK(!contains(notifier.raised[0].message, "<"));
     CHECK(!contains(notifier.raised[0].message, ">"));
-    CHECK(contains(notifier.raised[0].message, "409 Conflict"));
+    CHECK(contains(notifier.raised[0].message, "401 Unauthorized"));
     CHECK(contains(notifier.raised[0].message, "nginx"));
 }
 
@@ -900,7 +920,7 @@ TEST(TheReportsRefusedReasonIsCappedAt200Characters) {
     FakeTransport transport;
     const std::string longDetail(400, 'x');
     transport.responses.push_back(
-        FakeTransport::refused(409, "{\"detail\":\"" + longDetail + "\"}"));
+        FakeTransport::refused(401, "{\"detail\":\"" + longDetail + "\"}"));
     FakeCredentials credentials;
     RecordingReportsRefusedNotifier notifier;
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
@@ -919,7 +939,7 @@ TEST(TheReportsRefusedReasonCapDoesNotSplitAMultiByteCharacter) {
     // 199 ASCII bytes followed by a 3-byte UTF-8 character (U+2603 SNOWMAN)
     // straddling the 200-byte cap at byte 199.
     const std::string detail = std::string(199, 'x') + "\xe2\x98\x83" + std::string(50, 'y');
-    transport.responses.push_back(FakeTransport::refused(409, "{\"detail\":\"" + detail + "\"}"));
+    transport.responses.push_back(FakeTransport::refused(401, "{\"detail\":\"" + detail + "\"}"));
     FakeCredentials credentials;
     RecordingReportsRefusedNotifier notifier;
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, nullptr, recordSleep, fastPolicy(),
@@ -1033,16 +1053,15 @@ TEST(AConstructedClientRestoresAndRaisesTheReportsRefusedNoticeFromPersistedStat
     RecordingStatusSink statusSink;
     statusSink.hasPersisted = true;
     statusSink.persisted =
-        "{\"schemaVersion\":1,\"lastOutcome\":\"conflict\",\"reportsRefusedReason\":"
-        "\"playlist observation sequence regression. Clear the playlist observation on the coordinator's "
-        "Monitor screen, or run showmeshctl fpp reset-observation-sequence\"}";
+        std::string("{\"schemaVersion\":1,\"lastOutcome\":\"conflict\",\"reportsRefusedReason\":") +
+        "\"" + std::string(kObservationConflictText) + "\"}";
 
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, &statusSink, recordSleep, fastPolicy(),
                              nullptr, &notifier);
 
     CHECK_EQ(notifier.raised.size(), std::size_t{1});
     CHECK_EQ(notifier.raised[0].id, ShowMesh_ReportsRefused);
-    CHECK(contains(notifier.raised[0].message, "playlist observation sequence regression"));
+    CHECK_EQ(notifier.raised[0].message, std::string(kObservationConflictText));
     CHECK(client.status().reportsRefusedReason == notifier.raised[0].message);
     CHECK(client.status().lastOutcome == std::string("conflict"));
 
@@ -1078,15 +1097,14 @@ TEST(AConstructedClientRestoresTheNoticeWhenLastOutcomeIsStoppedButTheReasonStan
     RecordingStatusSink statusSink;
     statusSink.hasPersisted = true;
     statusSink.persisted =
-        "{\"schemaVersion\":1,\"lastOutcome\":\"stopped\",\"reportsRefusedReason\":"
-        "\"playlist observation sequence regression. Clear the playlist observation on the coordinator's "
-        "Monitor screen, or run showmeshctl fpp reset-observation-sequence\"}";
+        std::string("{\"schemaVersion\":1,\"lastOutcome\":\"stopped\",\"reportsRefusedReason\":") +
+        "\"" + std::string(kObservationConflictText) + "\"}";
 
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, &statusSink, recordSleep, fastPolicy(),
                              nullptr, &notifier);
 
     CHECK_EQ(notifier.raised.size(), std::size_t{1});
-    CHECK(contains(notifier.raised[0].message, "playlist observation sequence regression"));
+    CHECK_EQ(notifier.raised[0].message, std::string(kObservationConflictText));
     CHECK(client.status().lastOutcome == std::string("stopped"));
 }
 
@@ -1101,14 +1119,13 @@ TEST(AConstructedClientRestoresTheNoticeWhenLastOutcomeIsAcceptedButTheReasonSta
     RecordingStatusSink statusSink;
     statusSink.hasPersisted = true;
     statusSink.persisted =
-        "{\"schemaVersion\":1,\"lastOutcome\":\"accepted\",\"reportsRefusedReason\":"
-        "\"playlist observation sequence regression. Clear the playlist observation on the coordinator's "
-        "Monitor screen, or run showmeshctl fpp reset-observation-sequence\"}";
+        std::string("{\"schemaVersion\":1,\"lastOutcome\":\"accepted\",\"reportsRefusedReason\":") +
+        "\"" + std::string(kObservationConflictText) + "\"}";
 
     CoordinatorClient client(&transport, &credentials, kBaseUrl, testClock, &statusSink, recordSleep, fastPolicy(),
                              nullptr, &notifier);
 
     CHECK_EQ(notifier.raised.size(), std::size_t{1});
-    CHECK(contains(notifier.raised[0].message, "playlist observation sequence regression"));
+    CHECK_EQ(notifier.raised[0].message, std::string(kObservationConflictText));
     CHECK(client.status().lastOutcome == std::string("accepted"));
 }
