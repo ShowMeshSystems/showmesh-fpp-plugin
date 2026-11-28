@@ -21,6 +21,13 @@ constexpr const char* kReportsRefusedInstruction =
     "Clear the playlist observation on the coordinator's Monitor screen, or run showmeshctl fpp "
     "reset-observation-sequence";
 
+// The whole notice for a 409 on the observation route. Fixed so an older
+// coordinator's sequence numbers never reach the operator; the raw body
+// stays in lastError.
+constexpr const char* kObservationConflictMessage =
+    "This FPP's playlist observations do not match what ShowMesh has stored. Clear them on the ShowMesh "
+    "Monitor screen.";
+
 // True for the outcome labels postWithRetry() assigns to a conflict, an
 // unauthorized or forbidden refusal, or a transport failure -- the four
 // causes an operator cannot resolve by simply waiting.
@@ -345,10 +352,13 @@ bool CoordinatorClient::sendObservation(const PlaylistEntryObservation& observat
 
     const Outcome outcome = postWithRetry(kObservationPath, payload.body);
     const bool raiseReportsRefused = !outcome.accepted && isReportsRefusedOutcome(outcome.label);
-    const std::string reportsRefusedMessage =
-        raiseReportsRefused
-            ? composeReportsRefusedMessage(extractRefusalReason(outcome.statusCode, outcome.error))
-            : std::string();
+    std::string reportsRefusedMessage;
+    if (raiseReportsRefused) {
+        reportsRefusedMessage = outcome.statusCode == 409
+                                    ? std::string(kObservationConflictMessage)
+                                    : composeReportsRefusedMessage(
+                                          extractRefusalReason(outcome.statusCode, outcome.error));
+    }
     {
         std::lock_guard<std::mutex> guard(mutex_);
         if (outcome.accepted) {
