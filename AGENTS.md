@@ -128,6 +128,7 @@ private tracker or local overlay.
   publish the branch.
 - Merge only when the task includes merge authority and GitHub's actual required
   gates permit it. Prefer auto-merge over waiting when only required CI remains.
+- Before calling a pull request ready to merge, run `make pr-ready-check`.
 - Never force-push, rewrite shared history, publish a release, make the
   repository public, or install on the real fleet without exact authority.
 

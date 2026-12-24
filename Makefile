@@ -67,6 +67,12 @@ native-test:
 .PHONY: check
 check: fmt-check vet lint test native-test
 
+# Run before merging the current branch's pull request. Needs the network and
+# an open PR, so it is not part of `make check`.
+.PHONY: pr-ready-check
+pr-ready-check:
+	@scripts/pr-ready-check.sh
+
 # ---------------------------------------------------------------------------
 # Prebuilt FPP 10 adapter objects
 #
