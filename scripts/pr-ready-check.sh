@@ -20,7 +20,7 @@ branch="$(git branch --show-current)"
 [ -n "$branch" ] || fail "HEAD is detached"
 [ "$branch" != "main" ] || fail "refusing to check main; use a task branch"
 
-dirty="$(git status --porcelain)"
+dirty="$(git status --porcelain --untracked-files=normal)"
 [ -z "$dirty" ] || fail "working tree is not clean"
 
 upstream="$(git rev-parse --abbrev-ref '@{upstream}' 2>/dev/null)" || \
@@ -34,8 +34,8 @@ upstream_oid="$(git rev-parse '@{upstream}')"
 [ "$head_oid" = "$upstream_oid" ] || \
   fail "local HEAD does not match $upstream; push the final commit first"
 
-pr_json="$(gh pr view --json number,url,state,headRefOid,isDraft,mergeStateStatus,statusCheckRollup 2>/dev/null)" || \
-  fail "no open pull request found for branch $branch"
+pr_json="$(gh pr view --json number,url,state,headRefOid,isDraft,mergeStateStatus,statusCheckRollup)" || \
+  fail "could not read a pull request for branch $branch"
 
 pr_number="$(jq -r '.number' <<<"$pr_json")"
 pr_url="$(jq -r '.url' <<<"$pr_json")"

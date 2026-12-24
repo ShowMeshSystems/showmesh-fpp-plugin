@@ -13,8 +13,12 @@ cat > "$tmp/bin/git" <<'FAKE'
 case "$*" in
   "rev-parse --show-toplevel") echo "$FAKE_ROOT" ;;
   "branch --show-current") echo "$FAKE_BRANCH" ;;
+  # The bare form stands for a user with status.showUntrackedFiles=no.
   "status --porcelain") printf '%s' "$FAKE_DIRTY" ;;
-  "rev-parse --abbrev-ref @{upstream}") echo "origin/$FAKE_BRANCH" ;;
+  "status --porcelain --untracked-files=normal") printf '%s%s' "$FAKE_DIRTY" "$FAKE_UNTRACKED" ;;
+  "rev-parse --abbrev-ref @{upstream}")
+    [ -z "$FAKE_NO_UPSTREAM" ] || exit 128
+    echo "origin/$FAKE_BRANCH" ;;
   "rev-parse HEAD") echo aaa111 ;;
   "rev-parse @{upstream}") echo "$FAKE_UPSTREAM" ;;
   *) echo "fake git: unexpected: $*" >&2; exit 2 ;;
@@ -24,9 +28,15 @@ FAKE
 cat > "$tmp/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "pr view") cat "$FAKE_ROOT/pr.json" ;;
-  "api "*/jobs\?*) cat "$FAKE_ROOT/jobs.json" ;;
-  "api "*/workflows/ci.yml/runs\?head_sha=aaa111\&*) cat "$FAKE_ROOT/runs.json" ;;
+  "pr view")
+    [ "$FAKE_FAIL" != pr ] || { echo "HTTP 401: Bad credentials" >&2; exit 1; }
+    cat "$FAKE_ROOT/pr.json" ;;
+  "api "*/jobs\?*)
+    [ "$FAKE_FAIL" != jobs ] || exit 1
+    cat "$FAKE_ROOT/jobs.json" ;;
+  "api "*/workflows/ci.yml/runs\?head_sha=aaa111\&event=pull_request\&*)
+    [ "$FAKE_FAIL" != runs ] || exit 1
+    cat "$FAKE_ROOT/runs.json" ;;
   *) echo "fake gh: unexpected: $*" >&2; exit 2 ;;
 esac
 FAKE
@@ -34,6 +44,7 @@ chmod +x "$tmp/bin/git" "$tmp/bin/gh"
 
 reset() {
   export FAKE_ROOT="$tmp" FAKE_BRANCH=task FAKE_DIRTY="" FAKE_UPSTREAM=aaa111
+  export FAKE_UNTRACKED="" FAKE_NO_UPSTREAM="" FAKE_FAIL=""
   unset SHOWMESH_PR_READY_EXPECTED_HEAD
   cat > "$tmp/pr.json" <<'JSON'
 {"number":7,"url":"https://example.invalid/pull/7","state":"OPEN","headRefOid":"aaa111",
@@ -100,6 +111,19 @@ reset; FAKE_DIRTY=" M Makefile"
 expect "dirty tree" 1 "working tree is not clean"
 reset; FAKE_BRANCH=main
 expect "on main" 1 "refusing to check main"
+reset; FAKE_BRANCH=""
+expect "detached HEAD" 1 "HEAD is detached"
+reset; FAKE_NO_UPSTREAM=1
+expect "no upstream" 1 "branch has no upstream"
+reset; FAKE_UNTRACKED="?? new-file"
+expect "untracked file hidden by user setting" 1 "working tree is not clean"
+reset; FAKE_FAIL="pr"
+expect "pr view fails" 1 "HTTP 401: Bad credentials
+pr-ready-check: could not read a pull request for branch task"
+reset; FAKE_FAIL="runs"
+expect "runs query fails" 1 "could not read the CI runs for commit aaa111"
+reset; FAKE_FAIL="jobs"
+expect "jobs query fails" 1 "could not read the jobs of CI run 9"
 
 [ "$failures" -eq 0 ] || { echo "$failures case(s) failed"; exit 1; }
 echo "all cases passed"
