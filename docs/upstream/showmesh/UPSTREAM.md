@@ -8,10 +8,10 @@ repository's implementation. They are evidence, not working documents.
 | Field | Value |
 |---|---|
 | Source repository | https://github.com/ShowMeshSystems/showmesh |
-| Source commit | `a7c3209469ee0bd0e8df2172dbf312582caa208f` |
-| Commit date | 2026-09-08 |
-| Snapshot date | 2026-09-08 |
-| Snapshot taken by | Refresh for the transition-gain route |
+| Source commit | `6190048f4dd434178a32bd3237d3fd1144c25ac6` |
+| Commit date | 2026-12-24 |
+| Snapshot date | 2026-12-24 |
+| Snapshot taken by | Refresh for the plugin version field |
 
 ### Records pinned to a different upstream commit
 

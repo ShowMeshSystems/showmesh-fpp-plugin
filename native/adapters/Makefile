@@ -20,6 +20,8 @@ FPP_SRC  ?= /opt/fpp/src
 CORE_DIR     := ..
 CORE_SOURCES := $(wildcard $(CORE_DIR)/src/*.cpp)
 
+include $(CORE_DIR)/version.mk
+
 JSONCPP_INCLUDE := $(shell pkg-config --cflags-only-I jsoncpp 2>/dev/null | sed 's/-I/-isystem /g')
 ifeq ($(strip $(JSONCPP_INCLUDE)),)
 JSONCPP_INCLUDE := -isystem /usr/include/jsoncpp
@@ -89,11 +91,11 @@ fpp10: $(BUILD)/fpp10/libshowmesh-fpp10.so
 
 $(BUILD)/fpp9/libshowmesh-fpp9.so: fpp9/plugin.cpp $(CORE_SOURCES)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -shared $^ $(CURL_LIBS) $(OPENSSL_LIBS) -o $@
+	$(CXX) $(CXXFLAGS) $(VERSION_DEFINE) $(INCLUDES) -shared $^ $(CURL_LIBS) $(OPENSSL_LIBS) -o $@
 
 $(BUILD)/fpp10/libshowmesh-fpp10.so: fpp10/plugin.cpp $(CORE_SOURCES)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(FPP10_UNLOAD_FLAGS) $(INCLUDES) -shared $^ $(CURL_LIBS) $(OPENSSL_LIBS) -o $@
+	$(CXX) $(CXXFLAGS) $(VERSION_DEFINE) $(FPP10_UNLOAD_FLAGS) $(INCLUDES) -shared $^ $(CURL_LIBS) $(OPENSSL_LIBS) -o $@
 
 # The loader looks up createPlugin() by name, so a build that produced a
 # library without it would install cleanly and then fail at load with
@@ -162,7 +164,7 @@ test: $(TEST_BINARY)
 # against shared/callback_fields.h and shared/section_names.h.
 $(TEST_OBJDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -I$(CORE_DIR)/include -I$(CORE_DIR)/tests -Ishared $(JSONCPP_INCLUDE) $(OPENSSL_INCLUDE) -MMD -MP -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(VERSION_DEFINE) -I$(CORE_DIR)/include -I$(CORE_DIR)/tests -Ishared $(JSONCPP_INCLUDE) $(OPENSSL_INCLUDE) -MMD -MP -c $< -o $@
 
 $(TEST_BINARY): $(TEST_OBJECTS)
 	@mkdir -p $(dir $@)
@@ -179,7 +181,7 @@ fallback-delivery-driver: $(DRIVER_BINARY)
 
 $(DRIVER_BINARY): shared/tests/tools/fallback_delivery_driver.cpp $(CORE_SOURCES)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -I$(CORE_DIR)/include -Ishared $(OPENSSL_INCLUDE) $^ $(CURL_LIBS) $(OPENSSL_LIBS) -pthread -o $@
+	$(CXX) $(CXXFLAGS) $(VERSION_DEFINE) -I$(CORE_DIR)/include -Ishared $(OPENSSL_INCLUDE) $^ $(CURL_LIBS) $(OPENSSL_LIBS) -pthread -o $@
 
 # Bench tool, not shipped: the plugin's runtime and fallback executor with FPP
 # replaced by lines on standard input, for an end to end run. See shared/tests/tools/.
@@ -190,7 +192,7 @@ fallback-plugin-driver: $(PLUGIN_DRIVER_BINARY)
 
 $(PLUGIN_DRIVER_BINARY): shared/tests/tools/fallback_plugin_driver.cpp $(CORE_SOURCES)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -I$(CORE_DIR)/include -Ishared $(OPENSSL_INCLUDE) $^ $(CURL_LIBS) $(OPENSSL_LIBS) -pthread -o $@
+	$(CXX) $(CXXFLAGS) $(VERSION_DEFINE) -I$(CORE_DIR)/include -Ishared $(OPENSSL_INCLUDE) $^ $(CURL_LIBS) $(OPENSSL_LIBS) -pthread -o $@
 
 .PHONY: clean
 clean:

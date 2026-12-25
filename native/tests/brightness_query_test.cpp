@@ -88,3 +88,26 @@ TEST(TheQueryRouteReportsTheCeilingTargetFadeEndAndChangeTime) {
     CHECK(contains(settled.body, "\"ceilingFadeEndMillis\":0"));
     CHECK(contains(settled.body, "\"ceilingChangedAtMillis\":1000"));
 }
+
+TEST(TheQueryRouteReportsThePluginVersionAndChangesNothingElse) {
+    BrightnessEngine engine;
+    CHECK_EQ(renderBrightnessQuery(engine, 1000, "1.2.3").body,
+             std::string("{\"ceiling\":100,\"ceilingChangedAtMillis\":0,\"ceilingFadeEndMillis\":0,"
+                         "\"ceilingTarget\":100,\"channelRanges\":[],\"effectiveOutput\":100,"
+                         "\"excludedRanges\":[],\"fadeActive\":false,\"pluginVersion\":\"1.2.3\","
+                         "\"schemaVersion\":1,\"transitionGain\":100,\"updatedAtMillis\":1000,"
+                         "\"weatherGateClosed\":false}"));
+}
+
+TEST(AQueryWithNoPluginVersionStillAnswersAndSaysDev) {
+    BrightnessEngine engine;
+    const BrightnessQueryResponse response = renderBrightnessQuery(engine, 1000, "");
+    CHECK_EQ(response.status, 200);
+    CHECK(contains(response.body, "\"pluginVersion\":\"dev\""));
+}
+
+TEST(TheQueryRouteReportsTheVersionThisObjectWasBuiltAs) {
+    BrightnessEngine engine;
+    CHECK(contains(renderBrightnessQuery(engine, 1000).body,
+                   std::string("\"pluginVersion\":\"") + showmesh::kPluginVersion + "\""));
+}

@@ -8,6 +8,8 @@ INCLUDES := -Iinclude
 LDFLAGS  ?= -pthread
 BUILD    := build
 
+include version.mk
+
 CORE_SOURCES  := $(wildcard src/*.cpp)
 TEST_SOURCES  := $(wildcard tests/*.cpp)
 CORE_OBJECTS  := $(patsubst %.cpp,$(BUILD)/%.o,$(CORE_SOURCES))
@@ -24,7 +26,7 @@ $(CORE_LIBRARY): $(CORE_OBJECTS)
 
 $(BUILD)/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -Itests -MMD -MP -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(VERSION_DEFINE) $(INCLUDES) -Itests -MMD -MP -c $< -o $@
 
 $(TEST_BINARY): $(CORE_OBJECTS) $(TEST_OBJECTS)
 	@mkdir -p $(dir $@)

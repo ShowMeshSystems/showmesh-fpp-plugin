@@ -227,7 +227,8 @@ single scope whose name is narrower than the surface it controls. The write
 surface adds `show:macro:run`, `device:power`, `fpp:command`, `config:write`,
 `principal:write`, and `audit:read`. **Amended 2026-08-15:** Track D's seam D-3
 adds `resolume:action`, one scope for the whole Resolume action vocabulary, on
-the same reasoning as `fpp:command`.
+the same reasoning as `fpp:command`. **Amended 2026-10-15:** ADR-060 adds
+`dashboard:write`, held by the operator role, for arranging the dashboard preview grid.
 
 Roles are named bundles of scopes. None of them is restricted to a principal
 kind:
@@ -638,6 +639,22 @@ an FPP publisher role limited to FPP's own status topics, with no access to any
 `showmesh/` topic. Without it, `allow_anonymous false` would silently cut off
 FPP's MQTT output on upgrade, and decision 10's own reopening condition below
 would be met by the topology ADR-008 recommends.
+
+**Amended 2026-10-17: the FPP role is wide, not limited to status topics.** The
+FPP login may subscribe to any topic and publish anything under `falcon/player/`
+and `homeassistant/`, so FPP's full topic set, its Home Assistant discovery
+announcements and its `set/` requests all reach a bridged Home Assistant broker.
+The owner ruled the narrow role unhelpful: a show network is dedicated and
+isolated, and nothing on it needs hiding from FPP. Accepted: any FPP player, or
+anyone holding the shared FPP login, can command any FPP player on the broker.
+
+**Amended 2026-10-22: an `integration` role carries MQTT actions on the built-in
+broker.** The coordinator creates this login itself at startup and keeps its
+password in the credentials table. It may read and write `showmesh-actions/#`
+and nothing else, so an operator-authored action topic can never publish a node
+command or an FPP command. The owner ruled the built-in broker a valid MQTT
+action target once it bridges to Home Assistant; `STEP-9-SPEC.md` section 2.10
+records the change.
 
 **Broker credentials are generated per deployment at first run, never shipped in
 `deploy/`.** A credential set authored into the bundle would be identical in

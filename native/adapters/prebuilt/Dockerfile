@@ -14,6 +14,7 @@ ARG FPP_TAG
 ARG FPP_COMMIT
 ARG SOURCE_DATE_EPOCH
 ARG PREBUILT_CXXFLAGS
+ARG PLUGIN_VERSION=dev
 
 # libdrogon-dev is here because FPP 10's plugin HTTP registration surface
 # (fpphttp.h) includes drogon's own headers, so an adapter serving a route
@@ -46,5 +47,5 @@ COPY native /opt/showmesh-native
 # itself rather than shipping a `.so` nobody checked.
 ENV SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH
 RUN c++ --version > /opt/build-compiler.txt \
- && make -C /opt/showmesh-native/adapters fpp10 FPP_SRC=/opt/fpp/src CXXFLAGS="$PREBUILT_CXXFLAGS" \
+ && make -C /opt/showmesh-native/adapters fpp10 FPP_SRC=/opt/fpp/src CXXFLAGS="$PREBUILT_CXXFLAGS" SHOWMESH_PLUGIN_VERSION="$PLUGIN_VERSION" \
  && make -C /opt/showmesh-native/adapters verify-fpp10 FPP_SRC=/opt/fpp/src
