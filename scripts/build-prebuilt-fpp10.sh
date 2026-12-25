@@ -21,14 +21,16 @@ FPP_COMMIT="370e62ed7e8c8318da6ee5b01312b8b75082d952"
 PREBUILT_CXXFLAGS="-std=c++20 -O2 -fPIC -Wall -Wextra -Werror -Wl,--build-id=none -ffile-prefix-map=/opt/showmesh-native=. -ffile-prefix-map=/opt/fpp=fpp-src"
 
 ARCH=""
+PLUGIN_VERSION="dev"
 OUT_DIR="$REPO_ROOT/dist/prebuilt/fpp10"
 VERIFY_REPRODUCIBLE=0
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") --arch amd64|arm64|armv7 [--out-dir DIR] [--verify-reproducible]
+Usage: $(basename "$0") --arch amd64|arm64|armv7 [--version V] [--out-dir DIR] [--verify-reproducible]
 
   --arch ARCH             Target architecture. Required.
+  --version V              Plugin version the object reports. Default: dev.
   --out-dir DIR            Where to write the object and its sidecar.
                             Default: dist/prebuilt/fpp10.
   --verify-reproducible    Build twice into DIR/.repro-a and DIR/.repro-b,
@@ -44,6 +46,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --arch) ARCH="$2"; shift 2 ;;
         --out-dir) OUT_DIR="$2"; shift 2 ;;
+        --version) PLUGIN_VERSION="$2"; shift 2 ;;
         --verify-reproducible) VERIFY_REPRODUCIBLE=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -56,6 +59,11 @@ case "$ARCH" in
     armv7) PLATFORM="linux/arm/v7" ;;
     *) echo "build-prebuilt-fpp10: --arch must be amd64, arm64 or armv7, got '$ARCH'" >&2; exit 2 ;;
 esac
+
+if ! printf '%s\n' "$PLUGIN_VERSION" | LC_ALL=C grep -Eqx '[0-9A-Za-z.+_-]{1,64}'; then
+    echo "build-prebuilt-fpp10: --version must be 1 to 64 of A-Z a-z 0-9 . + _ -, got '$PLUGIN_VERSION'" >&2
+    exit 2
+fi
 
 for dep in docker git; do
     if ! command -v "$dep" >/dev/null 2>&1; then
@@ -105,6 +113,7 @@ build_once() {
         --build-arg "FPP_COMMIT=$FPP_COMMIT" \
         --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
         --build-arg "PREBUILT_CXXFLAGS=$PREBUILT_CXXFLAGS" \
+        --build-arg "PLUGIN_VERSION=$PLUGIN_VERSION" \
         --no-cache \
         --pull \
         -t "$build_tag" \
@@ -150,6 +159,7 @@ build_once() {
   "containerPlatform": "${PLATFORM}",
   "compiler": "${compiler_line}",
   "compileFlags": "${PREBUILT_CXXFLAGS}",
+  "pluginVersion": "${PLUGIN_VERSION}",
   "sourceDateEpoch": ${SOURCE_DATE_EPOCH},
   "sha256": "${sha}"
 }

@@ -53,7 +53,7 @@ All commands are asynchronous, idempotent by invocation identity where available
 
 ### 4.1 `prepare-site`
 
-Opens a new persisted preparation epoch and enters `preparing` when the prior session is `inactive` or `stopped`, then runs any configured show-day preparation actions. A deployment may use it for presentation power or a Home Assistant thermal mode; a deployment with neither still opens a valid epoch. ShowMesh does not directly cycle a heater, exhaust fan, or thermostat.
+Opens a new persisted preparation epoch and enters `preparing` when the prior session is `inactive` or `stopped`, then runs the night's prepare-site actions once for that preparation ([ADR-065](../decisions/ADR-065-site-actions-and-shutdown-sequences.md)). A deployment may use it for presentation power or a Home Assistant thermal mode; a deployment with neither still opens a valid epoch. ShowMesh does not directly cycle a heater, exhaust fan, or thermostat.
 
 Every later preparation command attaches to this epoch. A duplicate within the same preparation or active session is an idempotent no-op. It is rejected during finalization or fade-out. The epoch becomes eligible for readiness and pre-show after every configured blocking preparation requirement has fresh post-epoch evidence. With no blocking preparation requirements, it is eligible immediately. A delayed command from the prior operating day cannot satisfy a new epoch using old evidence.
 
@@ -102,11 +102,11 @@ The command never starts a second show after the final playlist.
 
 ### 4.6 `fade-out-night`
 
-Fades the active non-live presentation to stopped. Receipt closes admission immediately and cancels any armed next-show boundary. In `preshow`, it fades the active pre-show/resting elements without launching a show. During inter-show resting before another show is committed, it does the same. When received during live playback or an already-committed transition into a show, that show becomes final and the fade remains pending until observed completion. A late `request-final-show` cannot reopen admission. A separate explicit emergency action is required to interrupt live playback.
+Fades the active non-live presentation to stopped. Receipt closes admission immediately and cancels any armed next-show boundary. In `preshow`, it fades the active pre-show/resting elements without launching a show. During inter-show resting before another show is committed, it does the same. When received during live playback or an already-committed transition into a show, that show becomes final and the fade remains pending until observed completion. A late `request-final-show` cannot reopen admission. A separate explicit emergency action is required to interrupt live playback. After the fade, the night reaches `stopped` once FPP reports idle after the stop; a night that only fades out and gets no such report within 90 seconds is degraded and keeps resending the stop. A power down does not wait that long ([ADR-069](../decisions/ADR-069-power-down-does-not-wait-forever-for-fpp.md), §4.7).
 
 ### 4.7 `power-down-presentation`
 
-Closes the session after ShowMesh has observed that playback stopped and the fade completed. Receipt also closes admission and implies `fade-out-night` if it has not occurred. If presentation-power actions are configured, it performs their configured shutdown, confirmation, and cooldown steps. With no power actions, it records `not_configured` for that optional phase and reaches `stopped` without error. Any configured power action must remain scoped away from environmental protection.
+Closes the session after ShowMesh has observed that playback stopped and the fade completed, or after 90 seconds without FPP confirming the stop. In that case it reaches `stopped` anyway, records that FPP did not confirm the stop, and sends the stop again every 90 seconds until FPP reports idle ([ADR-069](../decisions/ADR-069-power-down-does-not-wait-forever-for-fpp.md)). With `force`, it does not wait for a running show or the fade and reaches `stopped` at once on the same terms; a blocking interlock still refuses it. A degraded night still runs its power down once stopped. Receipt also closes admission and implies `fade-out-night` if it has not occurred. If shutdown sequences are configured, it runs them with their confirmation and cooldown steps ([ADR-065](../decisions/ADR-065-site-actions-and-shutdown-sequences.md)). With no power actions, it records `not_configured` for that optional phase and reaches `stopped` without error. Any configured power action must remain scoped away from environmental protection.
 
 ### 4.8 `end-session` (operator recovery, not an FPP-invoked intent)
 
@@ -223,9 +223,17 @@ The default order is:
 
 The ordering of steps 2–5 is configurable through relative cues, but show completion remains the authoritative anchor.
 
+After the final show, the optional `enterEndOfNight` block chooses which cues run in place of `enterResting`. Its `mode` takes one of three values:
+
+- `resting` runs the `enterResting` cues. This is also what happens when the block is left out, so a night without one behaves exactly as before.
+- `none` runs no cues, so only the end-of-night playlist starts. This suits a site where FPP plays the end of night by itself.
+- `custom` runs the block's own `cues` instead of `enterResting`, for example a different Resolume resting clip or message. It needs at least one cue.
+
+`blackoutAfterShowMs` in the block, when present, replaces `enterResting.blackoutAfterShowMs` for the final show. If the final show is requested while the transition to resting is already running, the end-of-night cues start from that point. Resting cues that already ran are not undone.
+
 ### 7.3 Brightness composition
 
-**Selected design, not yet implemented.** [RES-018](../research/RES-018-fpp-brightness-control.md) records the owner-approved two-value FPP component and the FPP 9/10 build plan. Stock FPP and the upstream `fpp-brightness` plugin do not expose this composition. Until the ShowMesh component passes its real-host acceptance matrix, readiness rejects a configuration that requires this seam.
+**Implemented.** [RES-018](../research/RES-018-fpp-brightness-control.md) records the owner-approved two-value FPP component and the FPP 9/10 build plan. Stock FPP and the upstream `fpp-brightness` plugin do not expose this composition. Readiness names each configured fade and does not warn on it: checking a fade on a real display is a rig test, not a readiness condition.
 
 FPP may change the installation brightness ceiling on its own schedule. ShowMesh transition fades are a multiplier, not a replacement:
 
@@ -241,7 +249,7 @@ If the ceiling cannot be observed or the control path exposes only one destructi
 
 Resting audio is a ShowMesh `background` playback session. It uses node-local assets, loop behavior, gain, and the Audio Engine's fade machinery. Configuration includes source or playlist, loop policy, fade curve, per-transition offsets, maximum resting gain, and whether a source resumes or restarts where that distinction applies. A multi-item playlist follows `AUDIO-ENGINE.md` §3: it pins an ordered revision and exact item assets, advances each item once, and never guesses after a stale bookmark or missing next item.
 
-Announcements are separate higher-priority sessions. Policy is configurable per announcement as `duck`, `mix`, or `interrupt`, with a configured default; interrupt uses the Audio Engine's resume/restart policy. This includes manually triggered alert-style announcements. Automated public-safety interruption of all playout remains a separate future safety design; this document does not represent ShowMesh as an emergency-alert receiver.
+Announcements are separate higher-priority sessions. Policy is configurable per announcement as `duck`, `mix`, or `interrupt`, with a configured default; interrupt uses the Audio Engine's resume/restart policy. This includes manually triggered alert-style announcements. Interruption of all playout for audience safety is decided separately in [ADR-053](../decisions/ADR-053-weather-delay.md); this document does not represent ShowMesh as an emergency-alert receiver.
 
 The generic asset store remains codec-agnostic. Every output validates its own supported-format and mix capabilities without narrowing formats available to other outputs. The first synchronized-third-party compatibility corpus uses the formats FPP recognizes as audio, but that is an L0 owner assumption rather than evidence that a destination accepts them. Advance provisioning, absent-readiness behavior, and open integration questions are recorded in [RES-016](../research/RES-016-third-party-synchronized-audio-output.md).
 
@@ -293,45 +301,21 @@ environmental:
   exhaust and circulation fans
 ```
 
-Every configured power binding declares:
+Power is removed only by a shutdown sequence step that declares `powerDomain: presentation` and its `domainProvenance` (`provider` or `operator-declared`). `environmental`, `mixed` and `unknown` steps are refused rather than guessed. A provider may supply domain provenance only when it can authoritatively identify every target. Generic MQTT and Home Assistant service-call bindings are `operator-declared`: ShowMesh can validate the declaration but cannot infer or verify the physical wiring behind a topic, entity, relay, or downstream automation.
 
-- `powerDomain: presentation|environmental|mixed|unknown`;
-- `domainProvenance: provider|operator-declared`;
-- the named logical action it invokes.
-
-A provider may supply domain provenance only when it can authoritatively identify every target. Generic MQTT and Home Assistant service-call bindings are `operator-declared`: ShowMesh can validate the declaration but cannot infer or verify the physical wiring behind a topic, entity, relay, or downstream automation. Operator surfaces and audit evidence must preserve that distinction.
-
-`power-down-presentation` accepts only bindings declared as `powerDomain: presentation`. It rejects `environmental`, `mixed`, and `unknown` bindings rather than guessing. A deployment may omit the command and all power bindings entirely.
-
-Every presentation power-off binding also declares one removal policy, with no default:
-
-- `immediate`: `immediateSafeAttestation` explicitly records that every target may safely lose power as soon as the action runs;
-- `after-actions`: a non-empty ordered list of required shutdown actions, confirmations, delays, or evidence conditions must complete before removal.
-
-An aggregate binding containing any target that is not safe for immediate removal must use `after-actions`. Prerequisite lists and delays are finite, non-negative, limited by versioned schema bounds, and may not invoke the same power-off binding directly or indirectly. Missing domain, provenance, policy, or prerequisites required by the selected policy makes the configuration invalid. This keeps cooldown behavior configurable without treating it as optional by accident after a device that needs it has been configured.
+Shutdown sequences, the night session's `siteActions` sections, and how emergency stop levels use them are defined in [ADR-065](../decisions/ADR-065-site-actions-and-shutdown-sequences.md). A deployment may configure none of them.
 
 ### 10.3 Optional Home Assistant thermal integration
 
 In the reference installation, Home Assistant owns continuous freeze protection, thermostat cycling, exhaust control, and protection against over-cooling. In severe weather it may heat continuously for days before a show. While projectors run, it may need exhaust fans to remove their heat while maintaining a minimum safe enclosure temperature. This is an installation profile, not a ShowMesh requirement.
 
-ShowMesh does not implement that thermostat. It may invoke a named Home Assistant mode such as `show-preheat`, `projectors-running`, or `standby`, and may observe temperature, mode, and fan/heater state as readiness evidence. Names are installation configuration, not product constants.
+ShowMesh does not implement that thermostat. A prepare-site or end session action ([ADR-065](../decisions/ADR-065-site-actions-and-shutdown-sequences.md)) may invoke a named Home Assistant mode such as `show-preheat`, `projectors-running`, or `standby`, and may observe temperature, mode, and fan/heater state as readiness evidence. Names are installation configuration, not product constants.
 
 If an operator configures a blocking projector-strike temperature interlock, unsafe or stale evidence behaves according to that rule and may block automated strike. An observe-only rule reports the same evidence without blocking. With no rule, ShowMesh assumes no thermal interlock. No posture causes ShowMesh to take over thermostat control.
 
 ### 10.4 Optional safe shutdown
 
-When an `after-actions` removal policy is configured, normal presentation shutdown may:
-
-1. wait for live playback and the presentation fade to finish;
-2. request proper projector shutdown;
-3. observe shutdown where supported;
-4. wait for configured or observed projector cooldown;
-5. remove presentation power through named MQTT/Home Assistant actions;
-6. request the normal environmental standby profile without disabling protection.
-
-An ordinary `immediate` policy is valid only for targets explicitly attested safe for immediate removal. A separately configured manual `force-power-off` action may bypass ordinary prerequisites, but it has its own authorization and audit presentation and is never inferred from the ordinary policy. Deployments without ShowMesh power control expose no such action. Normal scheduled shutdown never silently escalates to it.
-
-For the reference installation, the existing MQTT/Node-RED response-contract action is sufficient. A full Home Assistant control provider may replace the binding later without changing the lifecycle contract. A direct FPP/Home Assistant hard cutoff may exist as an installation-specific final fallback, scheduled beyond its configured maximum show and cooldown window.
+Normal presentation shutdown waits for live playback and the presentation fade to finish, then runs the night's shutdown sequences side by side, each step in order with its delays and confirmation waits, then the night's end session actions. A sequence that stops at a failed step removes no further power. Environmental protection is never part of a sequence. See [ADR-065](../decisions/ADR-065-site-actions-and-shutdown-sequences.md) decisions 5 to 8.
 
 ## 11. Persistence, restart, and loss of coordination
 
@@ -411,22 +395,21 @@ nightSession:
     projectionFadeIn: 10s
     audioFadeIn: 8s
 
-  # Entire block is omitted where ShowMesh does not manage site power/climate.
-  siteControl:
-    requestThermalProfile: home-assistant-show-preheat
-    presentationPowerOn:
-      action: site-presentation-on
-      powerDomain: presentation
-      domainProvenance: operator-declared
-    presentationPowerOff:
-      action: site-presentation-off
-      powerDomain: presentation
-      domainProvenance: operator-declared
-      removalPolicy: after-actions
-      prerequisites:
-        - action: projectors-safe-off
-          requireConfirmation: true
-        - delay: 5m
+  # Optional. Omitted means the enterResting cues run after the final show too.
+  enterEndOfNight:
+    mode: custom        # resting | none | custom
+    cues:
+      - name: goodnight-wall
+        role: projection
+        action: resolume-goodnight-clip
+        offsetMs: 6000
+
+  # Optional. Global shutdown sequences live in show.sitepower (ADR-065).
+  siteActions:
+    prepareSite: [home-assistant-show-preheat]
+    powerDown:
+      skipSequences: [fm-transmitter]
+    endSession: [home-assistant-standby]
 
   # Each rule is optional and independently observe-only, blocking, or disabled.
   interlocks:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "showmesh/brightness.h"
 #include "showmesh/json.h"
@@ -19,6 +20,8 @@ extern const char* const kBrightnessQueryPath;
 extern const char* const kBrightnessQueryLanPath;
 
 constexpr int kBrightnessQuerySchemaVersion = 1;
+// The release number this object was built as, or "dev".
+extern const char* const kPluginVersion;
 
 struct BrightnessQueryResponse {
     // 200 with the document, or 500 with an empty body when the document
@@ -34,7 +37,8 @@ BrightnessQueryResponse brightnessQueryResponseFor(const json::CanonicalResult& 
 // the same values the brightness-state file persists. now is both the
 // clock reading the engine's fades are evaluated at and the response's
 // own updatedAtMillis, so a caller sees exactly when this snapshot was
-// taken. Never writes.
-BrightnessQueryResponse renderBrightnessQuery(const BrightnessEngine& engine, TimeMillis now);
+// taken. Never writes. An empty pluginVersion renders as "dev".
+BrightnessQueryResponse renderBrightnessQuery(const BrightnessEngine& engine, TimeMillis now,
+                                              std::string_view pluginVersion = kPluginVersion);
 
 }  // namespace showmesh

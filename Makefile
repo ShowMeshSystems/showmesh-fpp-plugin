@@ -89,15 +89,15 @@ PREBUILT_FPP10_DIR := dist/prebuilt/fpp10
 
 .PHONY: prebuilt-fpp10-amd64
 prebuilt-fpp10-amd64:
-	scripts/build-prebuilt-fpp10.sh --arch amd64 --out-dir $(PREBUILT_FPP10_DIR)
+	scripts/build-prebuilt-fpp10.sh --arch amd64 --version "$(DIST_VERSION)" --out-dir $(PREBUILT_FPP10_DIR)
 
 .PHONY: prebuilt-fpp10-arm64
 prebuilt-fpp10-arm64:
-	scripts/build-prebuilt-fpp10.sh --arch arm64 --out-dir $(PREBUILT_FPP10_DIR)
+	scripts/build-prebuilt-fpp10.sh --arch arm64 --version "$(DIST_VERSION)" --out-dir $(PREBUILT_FPP10_DIR)
 
 .PHONY: prebuilt-fpp10-armv7
 prebuilt-fpp10-armv7:
-	scripts/build-prebuilt-fpp10.sh --arch armv7 --out-dir $(PREBUILT_FPP10_DIR)
+	scripts/build-prebuilt-fpp10.sh --arch armv7 --version "$(DIST_VERSION)" --out-dir $(PREBUILT_FPP10_DIR)
 
 # Release-time only. NOT part of `make check` or the per-PR CI matrix: arm64
 # and armv7 build under QEMU emulation, measured at about 9 minutes for
@@ -111,7 +111,7 @@ prebuilt-fpp10-all: prebuilt-fpp10-amd64 prebuilt-fpp10-arm64 prebuilt-fpp10-arm
 # it does not prove a different machine or docker version would agree.
 .PHONY: verify-prebuilt-fpp10-reproducible
 verify-prebuilt-fpp10-reproducible:
-	scripts/build-prebuilt-fpp10.sh --arch $(or $(ARCH),amd64) --out-dir $(PREBUILT_FPP10_DIR)/.verify --verify-reproducible
+	scripts/build-prebuilt-fpp10.sh --arch $(or $(ARCH),amd64) --version "$(DIST_VERSION)" --out-dir $(PREBUILT_FPP10_DIR)/.verify --verify-reproducible
 
 # Bench scaffolding, not the product: stands up a containerized fppd (FPP 9
 # or FPP 10; pass MAJOR=fpp10) and runs bench/fpp-plugin-load's assertions
@@ -244,13 +244,24 @@ release-armv7: check-clean-tree
 # host after compiling, as a validation step before activation.
 NATIVE_BUNDLE := showmesh-fpp-plugin-native_$(DIST_VERSION).tar.gz
 
+# The bundle carries native/release-version, which no commit does, so a build on
+# the player reports the release number (native/version.mk).
+# $(1) output directory.
+define build_native_bundle
+	@printf '%s\n' "$(DIST_VERSION)" | LC_ALL=C grep -Eqx '[0-9A-Za-z.+_-]{1,64}' || \
+		{ echo "release: VERSION must be 1 to 64 of A-Z a-z 0-9 . + _ -" >&2; exit 1; }
+	mkdir -p $(1)/.native-version
+	rm -f $(1)/$(NATIVE_BUNDLE)
+	printf '%s\n' "$(DIST_VERSION)" > $(1)/.native-version/release-version
+	git archive --format=tar --prefix=native/ --add-file=$(1)/.native-version/release-version --prefix= HEAD -- \
+		LICENSE native/include native/src native/tests native/adapters native/Makefile native/version.mk \
+		| gzip -n -9 > $(1)/$(NATIVE_BUNDLE)
+	rm -rf $(1)/.native-version
+endef
+
 .PHONY: release-native-bundle
 release-native-bundle: check-clean-tree
-	mkdir -p $(DIST)
-	rm -f $(DIST)/$(NATIVE_BUNDLE)
-	git archive --format=tar HEAD -- \
-		LICENSE native/include native/src native/tests native/adapters native/Makefile \
-		| gzip -n -9 > $(DIST)/$(NATIVE_BUNDLE)
+	$(call build_native_bundle,$(DIST))
 	@echo "release-native-bundle: wrote $(DIST)/$(NATIVE_BUNDLE)"
 
 # Builds every artifact, writes the checksums file the pinned contract
@@ -263,6 +274,7 @@ release: release-amd64 release-arm64 release-armv7 release-native-bundle
 	cd $(DIST) && sha256sum showmesh-fpp-plugin_$(DIST_VERSION)_linux_*.tar.gz $(NATIVE_BUNDLE) > showmesh-fpp-plugin_$(DIST_VERSION)_SHA256SUMS
 	cd $(DIST) && sha256sum -c showmesh-fpp-plugin_$(DIST_VERSION)_SHA256SUMS
 	scripts/verify-artifact-arch.sh "$(DIST)" "$(DIST_VERSION)"
+	scripts/verify-artifact-version.sh "$(DIST)" "$(DIST_VERSION)"
 	$(MAKE) release-manifest
 	@echo "release: built and self-verified $(DIST)/showmesh-fpp-plugin_$(DIST_VERSION)_SHA256SUMS"
 
@@ -315,6 +327,7 @@ release-with-prebuilt-fpp10: release-amd64 release-arm64 release-armv7 release-n
 	cd $(DIST) && sha256sum showmesh-fpp-plugin_$(DIST_VERSION)_linux_*.tar.gz $(NATIVE_BUNDLE) libshowmesh-fpp10-*.so > showmesh-fpp-plugin_$(DIST_VERSION)_SHA256SUMS
 	cd $(DIST) && sha256sum -c showmesh-fpp-plugin_$(DIST_VERSION)_SHA256SUMS
 	scripts/verify-artifact-arch.sh "$(DIST)" "$(DIST_VERSION)"
+	scripts/verify-artifact-version.sh "$(DIST)" "$(DIST_VERSION)" --with-prebuilt-fpp10
 	$(MAKE) release-manifest WITH_PREBUILT_FPP10=1
 	@echo "release-with-prebuilt-fpp10: built and self-verified $(DIST)/showmesh-fpp-plugin_$(DIST_VERSION)_SHA256SUMS"
 
@@ -334,12 +347,18 @@ verify-reproducible: check-clean-tree
 	rm -rf $(DIST)/.reproducible-a $(DIST)/.reproducible-b
 	$(call build_and_package,amd64,,amd64,$(DIST)/.reproducible-a)
 	$(call build_and_package,amd64,,amd64,$(DIST)/.reproducible-b)
+	$(call build_native_bundle,$(DIST)/.reproducible-a)
+	$(call build_native_bundle,$(DIST)/.reproducible-b)
 	@if [ "$(TAR_IS_GNU)" != "yes" ]; then \
 		echo "verify-reproducible: SKIPPED the byte-for-byte comparison: no GNU tar on PATH, so neither tarball was built deterministically and comparing them would only prove that, not reproducibility" >&2; \
 		exit 1; \
 	fi
 	@if ! cmp -s $(DIST)/.reproducible-a/showmesh-fpp-plugin_$(DIST_VERSION)_linux_amd64.tar.gz $(DIST)/.reproducible-b/showmesh-fpp-plugin_$(DIST_VERSION)_linux_amd64.tar.gz; then \
 		echo "two independent builds of the same commit produced DIFFERENT tarballs; the release artifact is not reproducible"; \
+		exit 1; \
+	fi
+	@if ! cmp -s $(DIST)/.reproducible-a/$(NATIVE_BUNDLE) $(DIST)/.reproducible-b/$(NATIVE_BUNDLE); then \
+		echo "two independent builds of the same commit produced DIFFERENT native bundles"; \
 		exit 1; \
 	fi
 	rm -rf $(DIST)/.reproducible-a $(DIST)/.reproducible-b
